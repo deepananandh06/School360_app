@@ -1,10 +1,9 @@
 ﻿class ApiConfig {
-  /// 10.0.2.2 is the Android emulator's alias for the host machine's
-  /// localhost, where the Spring Boot backend runs in local dev.
-  /// Override for a real device or deployed backend:
-  ///   flutter run --dart-define=API_BASE_URL=https://your-backend-host
+  /// Defaults to the dev backend the web app uses (VITE_API_BASE_URL).
+  /// For a backend on this machine, seen from the Android emulator:
+  ///   flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8080',
+    defaultValue: 'https://render-ryx9.onrender.com',
   );
 }
