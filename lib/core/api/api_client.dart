@@ -17,8 +17,10 @@ class ApiClient {
     _dio = Dio(
       BaseOptions(
         baseUrl: ApiConfig.baseUrl,
-        connectTimeout: const Duration(seconds: 15),
-        receiveTimeout: const Duration(seconds: 15),
+        // The dev server sleeps when idle and has taken over four minutes to
+        // answer its first request.
+        connectTimeout: const Duration(seconds: 60),
+        receiveTimeout: const Duration(seconds: 300),
         headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
       ),
     );
@@ -70,17 +72,24 @@ class ApiClient {
     if (response?.statusCode == 401 && !isAuthFree && !alreadyRetried) {
       try {
         await _refreshAccessToken();
+      } catch (_) {
+        onSessionExpired();
+        handler.reject(
+          DioException(requestOptions: error.requestOptions, error: AuthExpiredException()),
+        );
+        return;
+      }
+      // The session is good from here on. A second 401 is about the request
+      // itself (e.g. a wrong current password), so report it, don't sign out.
+      try {
         final retryOptions = error.requestOptions;
         retryOptions.extra['retried'] = true;
         final token = await TokenStorage.instance.accessToken;
         retryOptions.headers['Authorization'] = 'Bearer $token';
         final retryResponse = await _dio.fetch(retryOptions);
         handler.resolve(retryResponse);
-      } catch (_) {
-        onSessionExpired();
-        handler.reject(
-          DioException(requestOptions: error.requestOptions, error: AuthExpiredException()),
-        );
+      } on DioException catch (retryError) {
+        handler.reject(retryError);
       }
       return;
     }
@@ -119,6 +128,8 @@ class ApiClient {
       } else if (data['message'] is String) {
         message = data['message'] as String;
       }
+    } else if (error.type == DioExceptionType.receiveTimeout) {
+      message = 'The server is taking too long to respond. Please try again in a minute.';
     } else if (error.type == DioExceptionType.connectionError ||
         error.type == DioExceptionType.connectionTimeout) {
       message = 'Could not reach the server. Check your connection and try again.';

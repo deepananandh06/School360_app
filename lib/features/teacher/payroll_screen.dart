@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/api/api_exception.dart';
 import '../../core/api/app_apis.dart';
 import '../../core/models/payroll_models.dart';
+import '../../core/models/staff_models.dart';
+import '../../shared/widgets/paged_state.dart';
 
 /// A teacher/staff member's own payslip history. There is no app-facing
 /// "salary structure" screen -- SALARY_STRUCTURE is admin/HR only -- but
@@ -16,24 +17,15 @@ class PayrollScreen extends StatefulWidget {
   State<PayrollScreen> createState() => _PayrollScreenState();
 }
 
-class _PayrollScreenState extends State<PayrollScreen> {
-  List<Payslip>? _payslips;
-  String? _error;
+class _PayrollScreenState extends State<PayrollScreen> with PagedState<PayrollScreen, Payslip> {
+  @override
+  Future<PageResult<Payslip>> fetchPage(int page) => context.read<AppApis>().payroll.myPayroll(page: page);
+
 
   @override
   void initState() {
     super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _error = null);
-    try {
-      final page = await context.read<AppApis>().payroll.myPayroll();
-      setState(() => _payslips = page.content);
-    } catch (e) {
-      setState(() => _error = describeApiError(e));
-    }
+    reload();
   }
 
   @override
@@ -43,17 +35,17 @@ class _PayrollScreenState extends State<PayrollScreen> {
       backgroundColor: scheme.surfaceContainerLowest,
       appBar: AppBar(title: const Text('My payslips')),
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: reload,
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (_error != null)
+            if (error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
-                child: Text(_error!, style: TextStyle(color: scheme.error)),
+                child: Text(error!, style: TextStyle(color: scheme.error)),
               ),
-            if (_payslips == null && _error == null) const Center(child: CircularProgressIndicator()),
-            if (_payslips != null && _payslips!.isEmpty)
+            if (items == null && error == null) const Center(child: CircularProgressIndicator()),
+            if (items != null && items!.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 40),
                 child: Column(
@@ -64,8 +56,9 @@ class _PayrollScreenState extends State<PayrollScreen> {
                   ],
                 ),
               ),
-            if (_payslips != null)
-              for (final p in _payslips!) _PayslipCard(payslip: p),
+            if (items != null)
+              for (final p in items!) _PayslipCard(payslip: p),
+            loadMoreButton(),
           ],
         ),
       ),

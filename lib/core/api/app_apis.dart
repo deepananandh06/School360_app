@@ -11,6 +11,7 @@ import 'leave_api.dart';
 import 'marks_api.dart';
 import 'message_api.dart';
 import 'notification_api.dart';
+import 'parent_api.dart';
 import 'payment_api.dart';
 import 'payroll_api.dart';
 import 'staff_api.dart';
@@ -39,6 +40,7 @@ class AppApis {
     exam = ExamApi(client);
     payment = PaymentApi(client);
     certificate = CertificateApi(client);
+    parent = ParentApi(client);
   }
 
   final ApiClient client;
@@ -59,4 +61,5 @@ class AppApis {
   late final ExamApi exam;
   late final PaymentApi payment;
   late final CertificateApi certificate;
+  late final ParentApi parent;
 }

@@ -70,6 +70,22 @@ class HomeCard extends StatelessWidget {
   }
 }
 
+/// Asks before a destructive action. Returns true only if confirmed.
+Future<bool> confirmAction(BuildContext context, String title, String message, String confirmLabel) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Back')),
+        FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(confirmLabel)),
+      ],
+    ),
+  );
+  return confirmed ?? false;
+}
+
 /// A confirmation dialog so a stray tap on the logout icon doesn't sign
 /// someone out without warning. Returns true only if the user confirmed.
 Future<bool> confirmLogout(BuildContext context) async {

@@ -5,6 +5,9 @@ import 'package:provider/provider.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/api/app_apis.dart';
 import '../../core/models/leave_models.dart';
+import '../../core/models/staff_models.dart';
+import '../../shared/widgets/paged_state.dart';
+import '../shared/home_card.dart';
 
 class LeaveRequestsScreen extends StatefulWidget {
   const LeaveRequestsScreen({super.key});
@@ -13,32 +16,25 @@ class LeaveRequestsScreen extends StatefulWidget {
   State<LeaveRequestsScreen> createState() => _LeaveRequestsScreenState();
 }
 
-class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
-  List<LeaveRequestRecord>? _leaves;
-  String? _error;
+class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> with PagedState<LeaveRequestsScreen, LeaveRequestRecord> {
+  @override
+  Future<PageResult<LeaveRequestRecord>> fetchPage(int page) => context.read<AppApis>().leave.myLeaves(page: page);
+
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _error = null);
-    try {
-      final page = await context.read<AppApis>().leave.myLeaves();
-      setState(() => _leaves = page.content);
-    } catch (e) {
-      setState(() => _error = describeApiError(e));
-    }
+    reload();
   }
 
   Future<void> _cancel(LeaveRequestRecord leave) async {
+    final confirmed = await confirmAction(context, 'Cancel leave request?', 'Your pending request will be withdrawn.', 'Cancel request');
+    if (!confirmed || !mounted) return;
     setState(() => _busy = true);
     try {
       await context.read<AppApis>().leave.cancel(leave.id);
-      await _load();
+      await reload();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(describeApiError(e))));
@@ -55,7 +51,7 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => const _ApplyLeaveSheet(),
     );
-    if (applied == true) _load();
+    if (applied == true) reload();
   }
 
   Color _statusColor(LeaveStatus status) {
@@ -83,17 +79,17 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
         label: const Text('Apply for leave'),
       ),
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: reload,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
           children: [
-            if (_error != null)
+            if (error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
-                child: Text(_error!, style: TextStyle(color: scheme.error)),
+                child: Text(error!, style: TextStyle(color: scheme.error)),
               ),
-            if (_leaves == null && _error == null) const Center(child: CircularProgressIndicator()),
-            if (_leaves != null && _leaves!.isEmpty)
+            if (items == null && error == null) const Center(child: CircularProgressIndicator()),
+            if (items != null && items!.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 40),
                 child: Column(
@@ -104,8 +100,8 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
                   ],
                 ),
               ),
-            if (_leaves != null)
-              for (final leave in _leaves!)
+            if (items != null)
+              for (final leave in items!)
                 Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.all(14),
@@ -162,6 +158,7 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
                     ],
                   ),
                 ),
+            loadMoreButton(),
           ],
         ),
       ),

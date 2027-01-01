@@ -8,12 +8,18 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/api/app_apis.dart';
 import '../../core/models/attendance_models.dart';
+import '../../core/models/exam_models.dart';
 import '../../core/models/fee_models.dart';
 import '../../core/models/homework_models.dart';
 import '../../core/models/marks_models.dart';
 import '../../core/models/message_models.dart';
+import '../../core/models/parent_models.dart';
+import '../../core/models/staff_models.dart';
 import '../../core/models/student_models.dart';
 import '../../core/utils/file_opener.dart';
+import '../../shared/widgets/paged_state.dart';
+import 'child_services_tabs.dart';
+import 'class_selector.dart';
 
 class ChildDetailScreen extends StatelessWidget {
   const ChildDetailScreen({super.key, required this.student});
@@ -23,7 +29,7 @@ class ChildDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 6,
+      length: 9,
       child: Scaffold(
         appBar: AppBar(
           title: Text(student.fullName),
@@ -34,19 +40,25 @@ class ChildDetailScreen extends StatelessWidget {
               Tab(text: 'Attendance'),
               Tab(text: 'Homework'),
               Tab(text: 'Report card'),
-              Tab(text: 'Documents'),
               Tab(text: 'Messages'),
+              Tab(text: 'Library'),
+              Tab(text: 'Transport'),
+              Tab(text: 'Gate pass'),
+              Tab(text: 'Profile'),
             ],
           ),
         ),
         body: TabBarView(
           children: [
             _FeesTab(studentId: student.id),
-            _AttendanceTab(studentId: student.id),
-            _HomeworkTab(studentId: student.id),
+            ClassSelector(studentId: student.id, builder: (_, id) => _AttendanceSection(assignmentId: id)),
+            ClassSelector(studentId: student.id, builder: (_, id) => _HomeworkSection(assignmentId: id)),
             _ReportCardTab(studentId: student.id),
-            _DocumentsTab(studentId: student.id, documents: student.documents),
             _MessagesTab(studentId: student.id),
+            LibraryTab(studentId: student.id),
+            TransportTab(studentId: student.id),
+            GatePassTab(studentId: student.id),
+            _ProfileTab(student: student),
           ],
         ),
       ),
@@ -262,50 +274,53 @@ class _FeesTabState extends State<_FeesTab> {
   }
 }
 
-class _AttendanceTab extends StatefulWidget {
-  const _AttendanceTab({required this.studentId});
-  final int studentId;
+class _AttendanceSection extends StatefulWidget {
+  const _AttendanceSection({required this.assignmentId});
+  final int assignmentId;
 
   @override
-  State<_AttendanceTab> createState() => _AttendanceTabState();
+  State<_AttendanceSection> createState() => _AttendanceSectionState();
 }
 
-class _AttendanceTabState extends State<_AttendanceTab> {
-  final _assignmentIdController = TextEditingController();
+class _AttendanceSectionState extends State<_AttendanceSection> {
   DateTime _from = DateTime.now().subtract(const Duration(days: 30));
   DateTime _to = DateTime.now();
   AttendanceSummary? _summary;
+  List<AttendanceDay> _days = [];
   String? _error;
-  bool _loading = false;
+  int _request = 0;
 
   @override
-  void dispose() {
-    _assignmentIdController.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _load();
   }
 
   Future<void> _load() async {
-    final idText = _assignmentIdController.text.trim();
-    final id = int.tryParse(idText);
-    if (id == null) {
-      setState(() => _error = 'Enter the class-roll ID the school gave you for this child.');
-      return;
-    }
+    final request = ++_request;
+    final apis = context.read<AppApis>();
     setState(() {
-      _loading = true;
+      _summary = null;
       _error = null;
     });
     try {
-      final summary = await context.read<AppApis>().attendance.studentSummary(
-            studentClassAssignmentId: id,
-            fromDate: _from,
-            toDate: _to,
-          );
-      setState(() => _summary = summary);
+      final summary = await apis.attendance.studentSummary(
+        studentClassAssignmentId: widget.assignmentId,
+        fromDate: _from,
+        toDate: _to,
+      );
+      final days = await apis.parent.attendanceHistory(
+        studentClassAssignmentId: widget.assignmentId,
+        fromDate: _from,
+        toDate: _to,
+      );
+      if (!mounted || request != _request) return;
+      setState(() {
+        _summary = summary;
+        _days = days;
+      });
     } catch (e) {
-      setState(() => _error = describeApiError(e));
-    } finally {
-      setState(() => _loading = false);
+      if (mounted && request == _request) setState(() => _error = describeApiError(e));
     }
   }
 
@@ -316,60 +331,55 @@ class _AttendanceTabState extends State<_AttendanceTab> {
       lastDate: DateTime.now(),
       initialDateRange: DateTimeRange(start: _from, end: _to),
     );
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() {
         _from = picked.start;
         _to = picked.end;
       });
+      _load();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
+    final summary = _summary;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'The backend does not yet expose a child\'s class-roll ID through '
-          'the parent API -- ask the school for it once, it will not change '
-          'during the academic year.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _assignmentIdController,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Class-roll ID'),
-        ),
-        const SizedBox(height: 12),
         OutlinedButton.icon(
           icon: const Icon(Icons.date_range),
           label: Text('${DateFormat.yMMMd().format(_from)} - ${DateFormat.yMMMd().format(_to)}'),
           onPressed: _pickRange,
         ),
         const SizedBox(height: 12),
-        FilledButton(onPressed: _loading ? null : _load, child: const Text('Show attendance')),
-        const SizedBox(height: 16),
         if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        if (_summary != null)
+        if (summary == null && _error == null) const Center(child: CircularProgressIndicator()),
+        if (summary != null) ...[
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${_summary!.attendancePercentage.toStringAsFixed(1)}% present',
+                  Text('${summary.attendancePercentage.toStringAsFixed(1)}% present',
                       style: Theme.of(context).textTheme.titleLarge),
                   const SizedBox(height: 8),
-                  Text('Present: ${_summary!.presentSessions}'),
-                  Text('Absent: ${_summary!.absentSessions}'),
-                  Text('Late: ${_summary!.lateSessions}'),
-                  Text('Half day: ${_summary!.halfDaySessions}'),
-                  Text('Total sessions: ${_summary!.totalSessions}'),
+                  Text('Present: ${summary.presentSessions}'),
+                  Text('Absent: ${summary.absentSessions}'),
+                  Text('Late: ${summary.lateSessions}'),
+                  Text('Half day: ${summary.halfDaySessions}'),
+                  Text('Total sessions: ${summary.totalSessions}'),
                 ],
               ),
             ),
           ),
+          for (final d in _days)
+            ListTile(
+              dense: true,
+              title: Text('${d.date} \u00b7 ${d.session}'),
+              trailing: Text(d.status.replaceAll('_', ' ')),
+            ),
+        ],
       ],
     );
   }
@@ -384,40 +394,48 @@ class _ReportCardTab extends StatefulWidget {
 }
 
 class _ReportCardTabState extends State<_ReportCardTab> {
-  final _examIdController = TextEditingController();
+  List<Exam>? _exams;
+  int? _examId;
   ReportCard? _card;
   String? _error;
   bool _loading = false;
   bool _downloading = false;
 
   @override
-  void dispose() {
-    _examIdController.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _loadExams();
+  }
+
+  Future<void> _loadExams() async {
+    try {
+      final page = await context.read<AppApis>().exam.getAll(size: 200);
+      if (mounted) setState(() => _exams = page.content);
+    } catch (e) {
+      if (mounted) setState(() => _error = describeApiError(e));
+    }
   }
 
   Future<void> _load() async {
-    final examId = int.tryParse(_examIdController.text.trim());
-    if (examId == null) {
-      setState(() => _error = 'Enter the exam ID (see the exam announcement or notification).');
-      return;
-    }
+    final examId = _examId;
+    if (examId == null) return;
     setState(() {
       _loading = true;
       _error = null;
+      _card = null;
     });
     try {
       final card = await context.read<AppApis>().marks.reportCard(examId: examId, studentId: widget.studentId);
-      setState(() => _card = card);
+      if (mounted && examId == _examId) setState(() => _card = card);
     } catch (e) {
-      setState(() => _error = describeApiError(e));
+      if (mounted && examId == _examId) setState(() => _error = describeApiError(e));
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _downloadPdf() async {
-    final examId = int.tryParse(_examIdController.text.trim());
+    final examId = _examId;
     if (examId == null) return;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _downloading = true);
@@ -442,20 +460,20 @@ class _ReportCardTabState extends State<_ReportCardTab> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text(
-          'The backend does not yet give parents a list of exams -- enter '
-          'the exam ID from the exam announcement or notification.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _examIdController,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Exam ID'),
-        ),
-        const SizedBox(height: 12),
-        FilledButton(onPressed: _loading ? null : _load, child: const Text('Show report card')),
+        if (_exams == null && _error == null) const Center(child: CircularProgressIndicator()),
+        if (_exams != null && _exams!.isEmpty) const Text('No exams have been scheduled yet.'),
+        if (_exams != null && _exams!.isNotEmpty)
+          DropdownButtonFormField<int>(
+            initialValue: _examId,
+            decoration: const InputDecoration(labelText: 'Exam'),
+            items: [for (final e in _exams!) DropdownMenuItem(value: e.id, child: Text(e.name))],
+            onChanged: (v) {
+              setState(() => _examId = v);
+              _load();
+            },
+          ),
         const SizedBox(height: 16),
+        if (_loading) const Center(child: CircularProgressIndicator()),
         if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (_card != null) ...[
           Row(
@@ -501,6 +519,38 @@ class _MessagesTab extends StatefulWidget {
 class _MessagesTabState extends State<_MessagesTab> {
   List<ParentMessage>? _messages;
   String? _error;
+  final _subjectController = TextEditingController();
+  final _bodyController = TextEditingController();
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _subjectController.dispose();
+    _bodyController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final body = _bodyController.text.trim();
+    if (body.isEmpty) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _sending = true);
+    try {
+      await context.read<AppApis>().message.send(
+            studentId: widget.studentId,
+            subject: _subjectController.text.trim(),
+            body: body,
+          );
+      if (!mounted) return;
+      _subjectController.clear();
+      _bodyController.clear();
+      await _load();
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(describeApiError(e))));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
 
   @override
   void initState() {
@@ -512,9 +562,9 @@ class _MessagesTabState extends State<_MessagesTab> {
     setState(() => _error = null);
     try {
       final messages = await context.read<AppApis>().message.forStudent(widget.studentId);
-      setState(() => _messages = messages);
+      if (mounted) setState(() => _messages = messages);
     } catch (e) {
-      setState(() => _error = describeApiError(e));
+      if (mounted) setState(() => _error = describeApiError(e));
     }
   }
 
@@ -525,6 +575,17 @@ class _MessagesTabState extends State<_MessagesTab> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          TextField(controller: _subjectController, decoration: const InputDecoration(labelText: 'Subject (optional)')),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _bodyController,
+            minLines: 1,
+            maxLines: 4,
+            decoration: const InputDecoration(labelText: 'Message to the school'),
+          ),
+          const SizedBox(height: 8),
+          FilledButton.icon(onPressed: _sending ? null : _send, icon: const Icon(Icons.send), label: const Text('Send')),
+          const SizedBox(height: 12),
           if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           if (_messages == null && _error == null) const Center(child: CircularProgressIndicator()),
           if (_messages != null && _messages!.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No messages yet.')),
@@ -543,120 +604,84 @@ class _MessagesTabState extends State<_MessagesTab> {
   }
 }
 
-class _HomeworkTab extends StatefulWidget {
-  const _HomeworkTab({required this.studentId});
-  final int studentId;
+class _HomeworkSection extends StatefulWidget {
+  const _HomeworkSection({required this.assignmentId});
+  final int assignmentId;
 
   @override
-  State<_HomeworkTab> createState() => _HomeworkTabState();
+  State<_HomeworkSection> createState() => _HomeworkSectionState();
 }
 
-class _HomeworkTabState extends State<_HomeworkTab> {
-  final _assignmentIdController = TextEditingController();
-  List<Homework>? _homework;
-  String? _error;
-  bool _loading = false;
+class _HomeworkSectionState extends State<_HomeworkSection> with PagedState<_HomeworkSection, Homework> {
+  @override
+  Future<PageResult<Homework>> fetchPage(int page) =>
+      context.read<AppApis>().homework.forStudent(widget.assignmentId, page: page);
 
   @override
-  void dispose() {
-    _assignmentIdController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    final id = int.tryParse(_assignmentIdController.text.trim());
-    if (id == null) {
-      setState(() => _error = 'Enter the class-roll ID the school gave you for this child.');
-      return;
-    }
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final page = await context.read<AppApis>().homework.forStudent(id);
-      setState(() => _homework = page.content);
-    } catch (e) {
-      setState(() => _error = describeApiError(e));
-    } finally {
-      setState(() => _loading = false);
-    }
+  void initState() {
+    super.initState();
+    reload();
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return ListView(
-      padding: const EdgeInsets.all(16),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'The backend does not yet expose a child\'s class-roll ID through '
-          'the parent API -- ask the school for it once, it will not change '
-          'during the academic year.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _assignmentIdController,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Class-roll ID'),
-        ),
-        const SizedBox(height: 12),
-        FilledButton(onPressed: _loading ? null : _load, child: const Text('Show homework')),
-        const SizedBox(height: 16),
-        if (_error != null) Text(_error!, style: TextStyle(color: scheme.error)),
-        if (_homework != null && _homework!.isEmpty)
+        if (error != null) Text(error!, style: TextStyle(color: scheme.error)),
+        if (items == null && error == null) const Center(child: CircularProgressIndicator()),
+        if (items != null && items!.isEmpty)
           const Padding(padding: EdgeInsets.only(top: 16), child: Text('No homework posted for this class yet.')),
-        if (_homework != null)
-          for (final h in _homework!)
-            Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: scheme.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(h.title, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  Text(
-                    '${h.subjectName} \u00b7 ${h.teacherName}',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                  if (h.description != null && h.description!.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(h.description!),
-                  ],
-                  const SizedBox(height: 8),
-                  Text('Due ${h.dueDate.day}/${h.dueDate.month}/${h.dueDate.year}', style: Theme.of(context).textTheme.bodySmall),
-                ],
-              ),
+        for (final h in items ?? <Homework>[])
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: scheme.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
             ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(h.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(
+                  '${h.subjectName} \u00b7 ${h.teacherName}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                if (h.description != null && h.description!.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(h.description!),
+                ],
+                const SizedBox(height: 8),
+                Text('Due ${h.dueDate.day}/${h.dueDate.month}/${h.dueDate.year}', style: Theme.of(context).textTheme.bodySmall),
+              ],
+            ),
+          ),
+        loadMoreButton(),
       ],
     );
   }
 }
 
-class _DocumentsTab extends StatefulWidget {
-  const _DocumentsTab({required this.studentId, required this.documents});
-  final int studentId;
-  final List<StudentDocument> documents;
+class _ProfileTab extends StatefulWidget {
+  const _ProfileTab({required this.student});
+  final StudentSummary student;
 
   @override
-  State<_DocumentsTab> createState() => _DocumentsTabState();
+  State<_ProfileTab> createState() => _ProfileTabState();
 }
 
-class _DocumentsTabState extends State<_DocumentsTab> {
+class _ProfileTabState extends State<_ProfileTab> {
   bool _requestingCertificate = false;
 
   Future<void> _requestBonafide() async {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _requestingCertificate = true);
     try {
-      final bytes = await context.read<AppApis>().certificate.bonafide(widget.studentId);
-      final error = await openDownloadedBytes(bytes, 'bonafide-${widget.studentId}.pdf');
+      final bytes = await context.read<AppApis>().certificate.bonafide(widget.student.id);
+      final error = await openDownloadedBytes(bytes, 'bonafide-${widget.student.id}.pdf');
       if (error != null) {
         messenger.showSnackBar(SnackBar(content: Text('Could not open PDF: $error')));
       }
@@ -673,6 +698,15 @@ class _DocumentsTabState extends State<_DocumentsTab> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        for (final (label, value) in [
+          ('Admission number', widget.student.admissionNumber),
+          ('Gender', widget.student.gender),
+          ('Date of birth', widget.student.dateOfBirth),
+          ('Blood group', widget.student.bloodGroup),
+          ('Status', widget.student.status),
+        ])
+          ListTile(dense: true, title: Text(label), trailing: Text(value == null || value.isEmpty ? '-' : value)),
+        const SizedBox(height: 8),
         OutlinedButton.icon(
           onPressed: _requestingCertificate ? null : _requestBonafide,
           icon: _requestingCertificate
@@ -681,7 +715,7 @@ class _DocumentsTabState extends State<_DocumentsTab> {
           label: const Text('Download bonafide certificate'),
         ),
         const SizedBox(height: 16),
-        if (widget.documents.isEmpty)
+        if (widget.student.documents.isEmpty)
           Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -692,7 +726,7 @@ class _DocumentsTabState extends State<_DocumentsTab> {
               ],
             ),
           ),
-        for (final doc in widget.documents)
+        for (final doc in widget.student.documents)
           Container(
             margin: const EdgeInsets.only(bottom: 10),
             decoration: BoxDecoration(

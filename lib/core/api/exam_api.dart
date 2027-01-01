@@ -2,9 +2,6 @@ import '../models/exam_models.dart';
 import '../models/staff_models.dart';
 import 'api_client.dart';
 
-/// Only TEACHING and PRINCIPAL have EXAM screen permission -- PARENT does
-/// not, so the parent-side report card still has no way to list exams and
-/// falls back to the exam ID the school shares directly.
 class ExamApi {
   ExamApi(this._client);
   final ApiClient _client;

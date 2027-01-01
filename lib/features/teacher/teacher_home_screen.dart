@@ -5,6 +5,7 @@ import '../../core/api/app_apis.dart';
 import '../shared/announcements_screen.dart';
 import '../shared/home_card.dart';
 import '../shared/notifications_screen.dart';
+import '../auth/change_password_dialog.dart';
 import '../auth/session_provider.dart';
 import 'attendance_screen.dart';
 import 'homework_screen.dart';
@@ -59,6 +60,11 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
               await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
               _loadUnreadCount();
             },
+          ),
+          IconButton(
+            icon: const Icon(Icons.lock_reset),
+            tooltip: 'Change password',
+            onPressed: () => changePasswordAndSignOut(context),
           ),
           IconButton(
             icon: const Icon(Icons.logout),

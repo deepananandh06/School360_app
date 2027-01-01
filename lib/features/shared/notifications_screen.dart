@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/api/app_apis.dart';
 import '../../core/models/notification_models.dart';
+import '../../core/models/staff_models.dart';
+import '../../shared/widgets/paged_state.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -13,32 +15,23 @@ class NotificationsScreen extends StatefulWidget {
   State<NotificationsScreen> createState() => _NotificationsScreenState();
 }
 
-class _NotificationsScreenState extends State<NotificationsScreen> {
-  List<AppNotification>? _notifications;
-  String? _error;
+class _NotificationsScreenState extends State<NotificationsScreen> with PagedState<NotificationsScreen, AppNotification> {
+  @override
+  Future<PageResult<AppNotification>> fetchPage(int page) => context.read<AppApis>().notification.myNotifications(page: page);
+
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _error = null);
-    try {
-      final page = await context.read<AppApis>().notification.myNotifications();
-      setState(() => _notifications = page.content);
-    } catch (e) {
-      setState(() => _error = describeApiError(e));
-    }
+    reload();
   }
 
   Future<void> _markRead(AppNotification n) async {
     if (n.isRead) return;
     final apis = context.read<AppApis>();
     setState(() {
-      _notifications = _notifications!
+      items = items!
           .map((x) => x.id == n.id
               ? AppNotification(id: x.id, title: x.title, message: x.message, type: x.type, isRead: true, createdAt: x.createdAt)
               : x)
@@ -55,7 +48,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     setState(() => _busy = true);
     try {
       await context.read<AppApis>().notification.markAllAsRead();
-      await _load();
+      await reload();
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(describeApiError(e))));
     } finally {
@@ -85,7 +78,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final hasUnread = _notifications?.any((n) => !n.isRead) ?? false;
+    final hasUnread = items?.any((n) => !n.isRead) ?? false;
     return Scaffold(
       backgroundColor: scheme.surfaceContainerLowest,
       appBar: AppBar(
@@ -99,17 +92,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: reload,
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (_error != null)
+            if (error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
-                child: Text(_error!, style: TextStyle(color: scheme.error)),
+                child: Text(error!, style: TextStyle(color: scheme.error)),
               ),
-            if (_notifications == null && _error == null) const Center(child: CircularProgressIndicator()),
-            if (_notifications != null && _notifications!.isEmpty)
+            if (items == null && error == null) const Center(child: CircularProgressIndicator()),
+            if (items != null && items!.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 40),
                 child: Column(
@@ -120,8 +113,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   ],
                 ),
               ),
-            if (_notifications != null)
-              for (final n in _notifications!)
+            if (items != null)
+              for (final n in items!)
                 Container(
                   margin: const EdgeInsets.only(bottom: 8),
                   decoration: BoxDecoration(
@@ -177,6 +170,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     ),
                   ),
                 ),
+            loadMoreButton(),
           ],
         ),
       ),

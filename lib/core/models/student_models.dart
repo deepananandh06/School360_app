@@ -4,6 +4,9 @@
   final String firstName;
   final String? lastName;
   final String status;
+  final String? gender;
+  final String? dateOfBirth;
+  final String? bloodGroup;
   final List<StudentDocument> documents;
 
   StudentSummary({
@@ -12,6 +15,9 @@
     required this.firstName,
     this.lastName,
     required this.status,
+    this.gender,
+    this.dateOfBirth,
+    this.bloodGroup,
     this.documents = const [],
   });
 
@@ -24,6 +30,9 @@
       firstName: json['firstName'] as String? ?? '',
       lastName: json['lastName'] as String?,
       status: json['status'] as String? ?? '',
+      gender: json['gender'] as String?,
+      dateOfBirth: json['dateOfBirth'] as String?,
+      bloodGroup: json['bloodGroup'] as String?,
       documents: (json['documents'] as List<dynamic>? ?? [])
           .map((e) => StudentDocument.fromJson(e as Map<String, dynamic>))
           .toList(),

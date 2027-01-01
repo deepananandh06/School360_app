@@ -7,6 +7,7 @@ import '../../core/models/student_models.dart';
 import '../shared/announcements_screen.dart';
 import '../shared/home_card.dart';
 import '../shared/notifications_screen.dart';
+import '../auth/change_password_dialog.dart';
 import '../auth/session_provider.dart';
 import 'child_detail_screen.dart';
 
@@ -67,6 +68,11 @@ class _ParentHomeScreenState extends State<ParentHomeScreen> {
               await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
               _loadUnreadCount();
             },
+          ),
+          IconButton(
+            icon: const Icon(Icons.lock_reset),
+            tooltip: 'Change password',
+            onPressed: () => changePasswordAndSignOut(context),
           ),
           IconButton(
             icon: const Icon(Icons.logout),

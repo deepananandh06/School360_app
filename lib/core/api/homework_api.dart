@@ -30,6 +30,30 @@ class HomeworkApi {
     return Homework.fromJson(response.data as Map<String, dynamic>);
   }
 
+  Future<void> update(
+    int id, {
+    required int academicYearId,
+    required int classId,
+    required int sectionId,
+    required int subjectId,
+    required String title,
+    String? description,
+    required DateTime dueDate,
+  }) {
+    return _client.raw.put(
+      '/api/v1/homework/$id',
+      data: {
+        'academicYearId': academicYearId,
+        'classId': classId,
+        'sectionId': sectionId,
+        'subjectId': subjectId,
+        'title': title,
+        if (description != null && description.isNotEmpty) 'description': description,
+        'dueDate': _dateOnly(dueDate),
+      },
+    );
+  }
+
   Future<void> delete(int id) {
     return _client.raw.delete('/api/v1/homework/$id');
   }

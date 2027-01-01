@@ -6,7 +6,10 @@ import '../../core/api/api_exception.dart';
 import '../../core/api/app_apis.dart';
 import '../../core/models/academic_models.dart';
 import '../../core/models/homework_models.dart';
+import '../../core/models/staff_models.dart';
+import '../../shared/widgets/paged_state.dart';
 import '../auth/session_provider.dart';
+import '../shared/home_card.dart';
 
 class HomeworkScreen extends StatefulWidget {
   const HomeworkScreen({super.key});
@@ -15,39 +18,39 @@ class HomeworkScreen extends StatefulWidget {
   State<HomeworkScreen> createState() => _HomeworkScreenState();
 }
 
-class _HomeworkScreenState extends State<HomeworkScreen> {
-  List<Homework>? _homework;
+class _HomeworkScreenState extends State<HomeworkScreen> with PagedState<HomeworkScreen, Homework> {
   List<TeacherSubjectAssignment>? _assignments;
-  String? _error;
   bool _deleting = false;
+
+  @override
+  Future<PageResult<Homework>> fetchPage(int page) => context.read<AppApis>().homework.myPosted(page: page);
 
   @override
   void initState() {
     super.initState();
-    _load();
+    reload();
+    _loadAssignments();
   }
 
-  Future<void> _load() async {
-    setState(() => _error = null);
+  Future<void> _loadAssignments() async {
     final apis = context.read<AppApis>();
     final staffId = context.read<SessionProvider>().staffId;
+    if (staffId == null) return;
     try {
-      final page = await apis.homework.myPosted();
-      final assignments = staffId != null ? await apis.academic.myAssignments(staffId) : <TeacherSubjectAssignment>[];
-      setState(() {
-        _homework = page.content;
-        _assignments = assignments;
-      });
+      final assignments = await apis.academic.myAssignments(staffId);
+      if (mounted) setState(() => _assignments = assignments);
     } catch (e) {
-      setState(() => _error = describeApiError(e));
+      if (mounted) setState(() => error = describeApiError(e));
     }
   }
 
   Future<void> _delete(Homework h) async {
+    final confirmed = await confirmAction(context, 'Delete homework?', h.title, 'Delete');
+    if (!confirmed || !mounted) return;
     setState(() => _deleting = true);
     try {
       await context.read<AppApis>().homework.delete(h.id);
-      await _load();
+      await reload();
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(describeApiError(e))));
     } finally {
@@ -55,9 +58,10 @@ class _HomeworkScreenState extends State<HomeworkScreen> {
     }
   }
 
-  Future<void> _openCreateSheet() async {
-    final assignments = _assignments;
-    if (assignments == null || assignments.isEmpty) {
+  /// Posts new homework, or edits [existing].
+  Future<void> _openSheet([Homework? existing]) async {
+    final assignments = _assignments ?? <TeacherSubjectAssignment>[];
+    if (assignments.isEmpty && existing == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No class/subject assignments found for you yet.')),
       );
@@ -67,9 +71,9 @@ class _HomeworkScreenState extends State<HomeworkScreen> {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (_) => _PostHomeworkSheet(assignments: assignments),
+      builder: (_) => _PostHomeworkSheet(assignments: assignments, existing: existing),
     );
-    if (created == true) _load();
+    if (created == true) reload();
   }
 
   @override
@@ -79,22 +83,22 @@ class _HomeworkScreenState extends State<HomeworkScreen> {
       backgroundColor: scheme.surfaceContainerLowest,
       appBar: AppBar(title: const Text('Homework')),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openCreateSheet,
+        onPressed: () => _openSheet(),
         icon: const Icon(Icons.add),
         label: const Text('Post homework'),
       ),
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: reload,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
           children: [
-            if (_error != null)
+            if (error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
-                child: Text(_error!, style: TextStyle(color: scheme.error)),
+                child: Text(error!, style: TextStyle(color: scheme.error)),
               ),
-            if (_homework == null && _error == null) const Center(child: CircularProgressIndicator()),
-            if (_homework != null && _homework!.isEmpty)
+            if (items == null && error == null) const Center(child: CircularProgressIndicator()),
+            if (items != null && items!.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 40),
                 child: Column(
@@ -105,8 +109,8 @@ class _HomeworkScreenState extends State<HomeworkScreen> {
                   ],
                 ),
               ),
-            if (_homework != null)
-              for (final h in _homework!)
+            if (items != null)
+              for (final h in items!)
                 Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.all(14),
@@ -121,6 +125,11 @@ class _HomeworkScreenState extends State<HomeworkScreen> {
                       Row(
                         children: [
                           Expanded(child: Text(h.title, style: const TextStyle(fontWeight: FontWeight.w700))),
+                          IconButton(
+                            icon: const Icon(Icons.edit_outlined, size: 20),
+                            onPressed: () => _openSheet(h),
+                            tooltip: 'Edit',
+                          ),
                           IconButton(
                             icon: const Icon(Icons.delete_outline, size: 20),
                             onPressed: _deleting ? null : () => _delete(h),
@@ -147,6 +156,7 @@ class _HomeworkScreenState extends State<HomeworkScreen> {
                     ],
                   ),
                 ),
+            loadMoreButton(),
           ],
         ),
       ),
@@ -155,18 +165,36 @@ class _HomeworkScreenState extends State<HomeworkScreen> {
 }
 
 class _PostHomeworkSheet extends StatefulWidget {
-  const _PostHomeworkSheet({required this.assignments});
+  const _PostHomeworkSheet({required this.assignments, this.existing});
   final List<TeacherSubjectAssignment> assignments;
+  final Homework? existing;
 
   @override
   State<_PostHomeworkSheet> createState() => _PostHomeworkSheetState();
 }
 
 class _PostHomeworkSheetState extends State<_PostHomeworkSheet> {
-  late TeacherSubjectAssignment _selected = widget.assignments.first;
-  final _titleController = TextEditingController();
-  final _descriptionController = TextEditingController();
-  DateTime _dueDate = DateTime.now().add(const Duration(days: 1));
+  /// Null only when editing homework for a class the teacher no longer has;
+  /// it then keeps its original class and subject.
+  late TeacherSubjectAssignment? _selected = _initialAssignment();
+  late final _titleController = TextEditingController(text: widget.existing?.title);
+  late final _descriptionController = TextEditingController(text: widget.existing?.description);
+  late DateTime _dueDate = widget.existing?.dueDate ?? DateTime.now().add(const Duration(days: 1));
+
+  TeacherSubjectAssignment? _initialAssignment() {
+    final h = widget.existing;
+    if (h == null) return widget.assignments.first;
+    for (final a in widget.assignments) {
+      if (a.academicYearId == h.academicYearId &&
+          a.classId == h.classId &&
+          a.sectionId == h.sectionId &&
+          a.subjectId == h.subjectId) {
+        return a;
+      }
+    }
+    return null;
+  }
+
   bool _busy = false;
   String? _error;
 
@@ -181,8 +209,8 @@ class _PostHomeworkSheetState extends State<_PostHomeworkSheet> {
     final picked = await showDatePicker(
       context: context,
       initialDate: _dueDate,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 120)),
+      firstDate: _dueDate.isBefore(DateTime.now()) ? _dueDate : DateTime.now(),
+      lastDate: _dueDate.add(const Duration(days: 120)),
     );
     if (picked != null) setState(() => _dueDate = picked);
   }
@@ -197,15 +225,37 @@ class _PostHomeworkSheetState extends State<_PostHomeworkSheet> {
       _error = null;
     });
     try {
-      await context.read<AppApis>().homework.create(
-            academicYearId: _selected.academicYearId,
-            classId: _selected.classId,
-            sectionId: _selected.sectionId,
-            subjectId: _selected.subjectId,
-            title: _titleController.text.trim(),
-            description: _descriptionController.text.trim(),
-            dueDate: _dueDate,
-          );
+      final api = context.read<AppApis>().homework;
+      final h = widget.existing;
+      final a = _selected;
+      final academicYearId = a?.academicYearId ?? h!.academicYearId;
+      final classId = a?.classId ?? h!.classId;
+      final sectionId = a?.sectionId ?? h!.sectionId;
+      final subjectId = a?.subjectId ?? h!.subjectId;
+      final title = _titleController.text.trim();
+      final description = _descriptionController.text.trim();
+      if (h == null) {
+        await api.create(
+          academicYearId: academicYearId,
+          classId: classId,
+          sectionId: sectionId,
+          subjectId: subjectId,
+          title: title,
+          description: description,
+          dueDate: _dueDate,
+        );
+      } else {
+        await api.update(
+          h.id,
+          academicYearId: academicYearId,
+          classId: classId,
+          sectionId: sectionId,
+          subjectId: subjectId,
+          title: title,
+          description: description,
+          dueDate: _dueDate,
+        );
+      }
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       setState(() => _error = describeApiError(e));
@@ -222,9 +272,9 @@ class _PostHomeworkSheetState extends State<_PostHomeworkSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Post homework', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+          Text(widget.existing == null ? 'Post homework' : 'Edit homework', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 16),
-          DropdownButtonFormField<TeacherSubjectAssignment>(
+          if (widget.assignments.isNotEmpty) DropdownButtonFormField<TeacherSubjectAssignment>(
             initialValue: _selected,
             decoration: const InputDecoration(labelText: 'Class - subject'),
             items: widget.assignments
@@ -260,7 +310,7 @@ class _PostHomeworkSheetState extends State<_PostHomeworkSheet> {
               onPressed: _busy ? null : _submit,
               child: _busy
                   ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2.5))
-                  : const Text('Post'),
+                  : Text(widget.existing == null ? 'Post' : 'Save'),
             ),
           ),
         ],

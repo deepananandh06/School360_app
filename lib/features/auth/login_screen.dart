@@ -1,6 +1,8 @@
 ﻿import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/api/app_apis.dart';
+import 'forgot_password_dialog.dart';
 import 'session_provider.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -102,6 +104,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2.5),
                             )
                           : const Text('Sign in'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (_) => ForgotPasswordDialog(onSubmit: context.read<AppApis>().auth.forgotPassword),
+                      ),
+                      child: const Text('Forgot password?'),
                     ),
                   ],
                 ),

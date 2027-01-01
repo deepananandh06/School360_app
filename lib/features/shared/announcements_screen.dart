@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import '../../core/api/api_exception.dart';
 import '../../core/api/app_apis.dart';
 import '../../core/models/announcement_models.dart';
+import '../../core/models/staff_models.dart';
+import '../../shared/widgets/paged_state.dart';
 import '../auth/session_provider.dart';
 
 /// Shared between Teacher and Parent: PARENT and NON_TEACHING can only
@@ -17,24 +19,15 @@ class AnnouncementsScreen extends StatefulWidget {
   State<AnnouncementsScreen> createState() => _AnnouncementsScreenState();
 }
 
-class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
-  List<Announcement>? _announcements;
-  String? _error;
+class _AnnouncementsScreenState extends State<AnnouncementsScreen> with PagedState<AnnouncementsScreen, Announcement> {
+  @override
+  Future<PageResult<Announcement>> fetchPage(int page) => context.read<AppApis>().announcement.getAll(page: page);
+
 
   @override
   void initState() {
     super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _error = null);
-    try {
-      final page = await context.read<AppApis>().announcement.getAll();
-      setState(() => _announcements = page.content);
-    } catch (e) {
-      setState(() => _error = describeApiError(e));
-    }
+    reload();
   }
 
   Future<void> _openComposeSheet() async {
@@ -44,7 +37,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) => const _ComposeAnnouncementSheet(),
     );
-    if (posted == true) _load();
+    if (posted == true) reload();
   }
 
   @override
@@ -62,17 +55,17 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
             )
           : null,
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: reload,
         child: ListView(
           padding: EdgeInsets.fromLTRB(16, 16, 16, canPost ? 88 : 16),
           children: [
-            if (_error != null)
+            if (error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
-                child: Text(_error!, style: TextStyle(color: scheme.error)),
+                child: Text(error!, style: TextStyle(color: scheme.error)),
               ),
-            if (_announcements == null && _error == null) const Center(child: CircularProgressIndicator()),
-            if (_announcements != null && _announcements!.isEmpty)
+            if (items == null && error == null) const Center(child: CircularProgressIndicator()),
+            if (items != null && items!.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 40),
                 child: Column(
@@ -83,8 +76,8 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                   ],
                 ),
               ),
-            if (_announcements != null)
-              for (final a in _announcements!)
+            if (items != null)
+              for (final a in items!)
                 Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.all(14),
@@ -117,6 +110,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                     ],
                   ),
                 ),
+            loadMoreButton(),
           ],
         ),
       ),
